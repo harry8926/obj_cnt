@@ -2,6 +2,7 @@
 #undef NDEBUG
 #endif
 #include "../app/log.h"
+#include "../app/yolo.h"
 #include <cassert>
 #include <cstdio>
 static unsigned char clip(int n) { return (unsigned char)(n < 0 ? 0 : n > 255 ? 255 : n); }
@@ -32,16 +33,20 @@ int main() {
         for (int x = 0; x < 640; x++)
             assert(fread(&frame[(y * 640 + x) * 4], 1, 3, f) == 3);
     fclose(f);
+    Yolo yolo;
+    assert(yolo.load(ORT_TSTR("third_party/ai/runtime/yolo11n.onnx")));
     Matcher model;
     model.prepare(&frame[0]);
     Sample s;
     assert(!model.learn(-1, 0, 64, 64, s) && !model.learn(0, 0, 5, 8, s));
     assert(model.learn(88, 80, 64, 64, s));
+    assert(yolo.learn(&frame[0], 88, 80, s));
     Category c;
     c.name = "Parcel";
     c.note = "Orange";
     assert(db.saveCategory(c, &s) && !db.saveCategory(c, &s));
     assert(model.learn(288, 216, 64, 64, s));
+    assert(yolo.learn(&frame[0], 288, 216, s));
     c.name = "Ring";
     c.note = "Mint";
     assert(db.saveCategory(c, &s));
@@ -54,6 +59,10 @@ int main() {
     Counter total;
     Session session;
     session.reset(types.size(), total);
+    Session ys;
+    Counter yt;
+    ys.reset(types.size(), yt);
+    int hits = 0;
     f = fopen("tests/crossings.y4m", "rb");
     char line[128];
     assert(f && fgets(line, sizeof(line), f));
@@ -66,8 +75,26 @@ int main() {
         if (boxes.size() == 3)
             ++correct;
         session.count(boxes, total);
+        assert(yolo.detect(&frame[0], types, 82, boxes));
+        ys.count(boxes, yt);
+        if (boxes.size() == 3)
+            hits++;
+        int parcels = 0, rings = 0;
+        for (size_t j = 0; j < boxes.size(); ++j) {
+            if (boxes[j].kind == 0)
+                ++parcels;
+            if (boxes[j].kind == 1)
+                ++rings;
+        }
+        assert(parcels == 2 && rings == 1);
     }
     fclose(f);
+    printf("YOLO %d/120: %d/%d and %d/%d\n", hits, ys.counters[0].in, ys.counters[0].out, ys.counters[1].in,
+           ys.counters[1].out);
+    assert(hits == 120 && ys.counters[0].in == 2 && ys.counters[0].out == 0 && ys.counters[1].in == 0 &&
+           ys.counters[1].out == 1);
+    std::fill(frame.begin(), frame.end(), 0);
+    assert(yolo.detect(&frame[0], types, 82, boxes) && boxes.empty());
     printf("Video: 3 objects in %d/120 frames, parcel %d/%d and ring %d/%d IN/OUT\n", correct,
            session.counters[0].in, session.counters[0].out, session.counters[1].in, session.counters[1].out);
     fflush(stdout);
@@ -78,7 +105,7 @@ int main() {
     r.end = "end";
     r.source = "demo";
     r.direction = "Down";
-    assert(db.saveSession(r, types, session));
+    assert(db.saveSession(r, types, ys));
     std::vector<Record> logs;
     assert(db.read(logs) && logs.size() == 2 && logs[0].kind == "Ring" && logs[0].outgoing == 1);
     logs[0].note = "checked";
@@ -97,5 +124,9 @@ int main() {
             count.detections(std::vector<Point>(1, Point(p, p)));
         assert(count.in == dir % 2 && count.out == 1 - dir % 2);
     }
+    s.embedding.clear();
+    assert(db.saveCategory(types[0], &s));
+    assert(db.load(types) && types[0].samples.back().embedding.empty() &&
+           types[0].samples.front().embedding.size() == Sample::Embedding);
     puts("PASS training, type management, tracking, direction and SQLite logs");
 }

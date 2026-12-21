@@ -120,6 +120,8 @@ INT_PTR CALLBACK dialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return b;
     if (msg == WM_INITDIALOG) {
         ui::setIcons(w);
+        SetWindowText(w, camera.useYolo ? L"Objects  |  Learn with YOLO11n"
+                                        : L"Objects  |  Learn a color template");
         previous = (WNDPROC)SetWindowLongPtr(GetDlgItem(w, CANVAS), GWLP_WNDPROC, (LONG_PTR)mouse);
         add(w, KIND, L"+ New type");
         for (size_t i = 0; i < camera.types.size(); ++i)
@@ -203,6 +205,12 @@ INT_PTR CALLBACK dialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 message(w, L"Select a rectangle at least 18 x 18 pixels in the processed frame.");
                 return TRUE;
             }
+        }
+        if (selected && camera.useYolo &&
+            (!camera.loadYolo() || !camera.yolo.learn(&photo[0], area.left, area.top, sample))) {
+            message(w, L"YOLO learning failed. Check the ai folder and the Microsoft VC++ x86 runtime. No "
+                       L"changes were saved.");
+            return TRUE;
         }
         if (!history.saveCategory(item, selected ? &sample : NULL)) {
             message(w, L"Could not save. Check for a duplicate name or a database error.");

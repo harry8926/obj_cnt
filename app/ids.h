@@ -44,3 +44,4 @@
 #define TIP 249
 #define RESTORE 250
 #define DEMOIMAGE 251
+#define DETECTOR 252

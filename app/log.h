@@ -24,16 +24,21 @@ class Log {
         if (sqlite3_open(path, &db) != SQLITE_OK)
             return false;
         sqlite3_busy_timeout(db, 1500);
-        return sqlite3_exec(db,
-                            "CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                            "start_utc TEXT,end_utc TEXT,source TEXT,direction TEXT,incoming "
-                            "INTEGER,outgoing INTEGER,note TEXT,kind TEXT NOT NULL);"
-                            "PRAGMA foreign_keys=ON;"
-                            "CREATE TABLE IF NOT EXISTS classes(id INTEGER PRIMARY KEY,name TEXT NOT NULL "
-                            "UNIQUE COLLATE NOCASE,note TEXT NOT NULL);"
-                            "CREATE TABLE IF NOT EXISTS samples(class_id INTEGER REFERENCES classes(id) ON "
-                            "DELETE CASCADE,w INTEGER,h INTEGER,pixels BLOB NOT NULL)",
-                            0, 0, 0) == SQLITE_OK;
+        if (sqlite3_exec(db,
+                         "CREATE TABLE IF NOT EXISTS runs(id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                         "start_utc TEXT,end_utc TEXT,source TEXT,direction TEXT,incoming "
+                         "INTEGER,outgoing INTEGER,note TEXT,kind TEXT NOT NULL);"
+                         "PRAGMA foreign_keys=ON;"
+                         "CREATE TABLE IF NOT EXISTS classes(id INTEGER PRIMARY KEY,name TEXT NOT NULL "
+                         "UNIQUE COLLATE NOCASE,note TEXT NOT NULL);"
+                         "CREATE TABLE IF NOT EXISTS samples(class_id INTEGER REFERENCES classes(id) ON "
+                         "DELETE CASCADE,w INTEGER,h INTEGER,pixels BLOB NOT NULL)",
+                         0, 0, 0) != SQLITE_OK)
+            return false;
+        // Old samples contain just the 6x6 color template. Preserve them.
+        return sqlite3_table_column_metadata(db, NULL, "samples", "yolo11_p3", NULL, NULL, NULL, NULL,
+                                             NULL) == SQLITE_OK ||
+               exec("ALTER TABLE samples ADD COLUMN yolo11_p3 BLOB");
     }
     bool write(const Record &r, bool remove = false) {
         sqlite3_stmt *s = 0;
@@ -109,11 +114,17 @@ class Log {
         if (ok && extra) {
             int id = item.id ? item.id : (int)sqlite3_last_insert_rowid(db);
             s = NULL;
-            ok = sqlite3_prepare_v2(db, "INSERT INTO samples VALUES(?,?,?,?)", -1, &s, NULL) == SQLITE_OK &&
-                 sqlite3_bind_int(s, 1, id) == SQLITE_OK && sqlite3_bind_int(s, 2, extra->w) == SQLITE_OK &&
-                 sqlite3_bind_int(s, 3, extra->h) == SQLITE_OK &&
-                 sqlite3_bind_blob(s, 4, extra->pixels, Sample::Length, SQLITE_TRANSIENT) == SQLITE_OK &&
-                 sqlite3_step(s) == SQLITE_DONE;
+            ok =
+                sqlite3_prepare_v2(db, "INSERT INTO samples(class_id,w,h,pixels,yolo11_p3) VALUES(?,?,?,?,?)",
+                                   -1, &s, NULL) == SQLITE_OK &&
+                sqlite3_bind_int(s, 1, id) == SQLITE_OK && sqlite3_bind_int(s, 2, extra->w) == SQLITE_OK &&
+                sqlite3_bind_int(s, 3, extra->h) == SQLITE_OK &&
+                sqlite3_bind_blob(s, 4, extra->pixels, Sample::Length, SQLITE_TRANSIENT) == SQLITE_OK &&
+                (extra->embedding.empty() ||
+                 (extra->embedding.size() == Sample::Embedding &&
+                  sqlite3_bind_blob(s, 5, &extra->embedding[0], Sample::Embedding * sizeof(float),
+                                    SQLITE_TRANSIENT) == SQLITE_OK)) &&
+                sqlite3_step(s) == SQLITE_DONE;
             sqlite3_finalize(s);
         }
         return complete(ok);
@@ -129,10 +140,11 @@ class Log {
     bool load(std::vector<Category> &list) {
         std::vector<Category> temp;
         sqlite3_stmt *s = NULL;
-        if (sqlite3_prepare_v2(db,
-                               "SELECT id,name,note,w,h,pixels FROM classes JOIN samples ON id=class_id "
-                               "ORDER BY id,samples.rowid",
-                               -1, &s, NULL) != SQLITE_OK)
+        if (sqlite3_prepare_v2(
+                db,
+                "SELECT id,name,note,w,h,pixels,yolo11_p3 FROM classes JOIN samples ON id=class_id "
+                "ORDER BY id,samples.rowid",
+                -1, &s, NULL) != SQLITE_OK)
             return false;
         int rc;
         while ((rc = sqlite3_step(s)) == SQLITE_ROW) {
@@ -150,6 +162,12 @@ class Log {
             if (!a.valid() || sqlite3_column_bytes(s, 5) != Sample::Length)
                 break;
             memcpy(a.pixels, sqlite3_column_blob(s, 5), Sample::Length);
+            if (sqlite3_column_type(s, 6) != SQLITE_NULL) {
+                if (sqlite3_column_bytes(s, 6) != Sample::Embedding * sizeof(float))
+                    break;
+                a.embedding.resize(Sample::Embedding);
+                memcpy(&a.embedding[0], sqlite3_column_blob(s, 6), Sample::Embedding * sizeof(float));
+            }
             temp.back().samples.push_back(a);
         }
         sqlite3_finalize(s);

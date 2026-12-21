@@ -51,6 +51,8 @@
     <ClInclude Include="app\learn.h" />
     <ClInclude Include="app\counter.h" />
     <ClInclude Include="app\model.h" />
+    <ClInclude Include="app\yolo.h" />
+    <ClInclude Include="third_party\ai\onnxruntime_c_api.h" />
     <ClInclude Include="app\log.h" />
     <ClInclude Include="app\ui.h" />
     <ClInclude Include="app\ids.h" />
@@ -63,12 +65,17 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ItemGroup>
     <None Include="$(VlcDir)libvlc.def" />
+    <AiRuntime Include="$(ProjectDir)third_party\ai\runtime\*" />
+    <AiNotice Include="$(ProjectDir)third_party\ai\licenses\*" />
     <VlcRuntime Include="$(VlcDir)runtime\**\*" />
     <VlcNotice Include="$(VlcDir)licenses\*" />
   </ItemGroup>
   <Target Name="StageVlc" AfterTargets="Build">
     <Error Condition="!Exists('$(VlcDir)runtime\libvlc.dll') Or !Exists('$(VlcDir)runtime\libvlccore.dll') Or !Exists('$(VlcDir)runtime\plugins\video_output\libvmem_plugin.dll')" Text="VLC runtime missing. Restore third_party\vlc from the offline kit." />
     <Copy SourceFiles="$(ProjectDir)tests\crossings.y4m;$(ProjectDir)tests\examples.bmp" DestinationFolder="$(OutDir)tests\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(AiRuntime)" DestinationFolder="$(OutDir)ai\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(AiNotice)" DestinationFolder="$(OutDir)licenses\ai\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="$(ProjectDir)third_party\ai\vc_redist.x86.exe" DestinationFolder="$(OutDir)" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(VlcRuntime)" DestinationFiles="@(VlcRuntime->'$(OutDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
     <Copy SourceFiles="@(VlcNotice)" DestinationFolder="$(OutDir)licenses\vlc\" SkipUnchangedFiles="true" />
   </Target>

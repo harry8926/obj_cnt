@@ -1,0 +1,10 @@
+ObjCnt uses a modified Ultralytics YOLO11n ONNX model (AGPL-3.0).
+Source: https://huggingface.co/webnn/yolo11n/blob/9c5acfdd74aaff2d0f47c51b878506361039a51f/onnx/yolo11n.onnx
+Original SHA-256: 7d8fd1717d9d5bbab6986cd134afb620649c7a394303d55b1e09fc00804cc5c1
+Bundled SHA-256: fe792276948fa02e1ea60d40b21f86e4e338ebb0f4fb151b6528f8f1c8af8383
+ObjCnt modifications: 384x224 input, adjusted static grid and attention dimensions, P3 output.
+The pretrained weights are unchanged. See tools/prepare_yolo.py in the source kit.
+Model project: https://github.com/ultralytics/ultralytics
+Model license text: AGPL-3.0.txt
+ONNX Runtime 1.20.1 x86 CPU runtime: https://www.nuget.org/packages/Microsoft.ML.OnnxRuntime/1.20.1
+See LICENSE and ThirdPartyNotices.txt for Microsoft ONNX Runtime notices.

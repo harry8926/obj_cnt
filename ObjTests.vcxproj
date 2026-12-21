@@ -41,6 +41,8 @@
     <ClCompile Include="tests\test.cpp" />
     <ClInclude Include="app\counter.h" />
     <ClInclude Include="app\model.h" />
+    <ClInclude Include="app\yolo.h" />
+    <ClInclude Include="third_party\ai\onnxruntime_c_api.h" />
     <ClInclude Include="app\log.h" />
     <ClCompile Include="third_party\sqlite\sqlite3.c" />
     <ClInclude Include="third_party\sqlite\sqlite3.h" />

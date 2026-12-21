@@ -2,7 +2,7 @@
 #include <windows.h>
 #include <malloc.h>
 #include <string>
-#include "model.h"
+#include "yolo.h"
 
 inline std::string utf8(const std::wstring &s) {
     int n = WideCharToMultiByte(CP_UTF8, 0, s.c_str(), -1, NULL, 0, NULL, NULL);
@@ -41,14 +41,19 @@ class Capture {
     static void __cdecl display(void *self, void *) {
         Capture &cam = *(Capture *)self;
         std::vector<Box> detected;
-        if (!cam.types.empty()) {
+        bool ok = true;
+        if (cam.useYolo && !cam.types.empty()) {
+            ok = cam.yolo.detect(cam.buffer, cam.types, cam.confidence, detected);
+        } else if (!cam.types.empty()) {
             cam.detector.prepare(cam.buffer);
             cam.detector.detect(cam.types, cam.confidence, detected);
         }
         cam.enter();
+        if (!ok)
+            cam.inferenceError = true;
         cam.boxes.swap(detected);
         memcpy(&cam.image[0], cam.buffer, Counter::N * 4);
-        if (cam.counting)
+        if (cam.counting && !cam.inferenceError)
             cam.session.count(cam.boxes, cam.counter);
         ++cam.frames;
         cam.leave();
@@ -57,12 +62,25 @@ class Capture {
   public:
     std::vector<Category> types;
     Session session;
+    Yolo yolo;
+    bool useYolo, inferenceError;
+    bool loadYolo() {
+        wchar_t file[MAX_PATH];
+        DWORD n = GetModuleFileNameW(NULL, file, MAX_PATH);
+        if (!n || n >= MAX_PATH)
+            return false;
+        std::wstring path(file);
+        path.resize(path.find_last_of(L'\\') + 1);
+        return yolo.load((path + L"ai\\yolo11n.onnx").c_str());
+    }
     int confidence;
     std::vector<Box> boxes;
     Counter counter;
     std::vector<unsigned char> image;
     unsigned frames;
-    Capture() : instance(0), player(0), counting(false), confidence(82), image(Counter::N * 4), frames(0) {
+    Capture()
+        : instance(0), player(0), counting(false), useYolo(true), inferenceError(false), confidence(82),
+          image(Counter::N * 4), frames(0) {
         InitializeCriticalSection(&mutex);
         buffer = (unsigned char *)_aligned_malloc(Counter::N * 4, 32);
     }
@@ -102,6 +120,7 @@ class Capture {
     }
     bool open(int type, const std::wstring &input, bool run) {
         close();
+        inferenceError = false;
         frames = 0;
         boxes.clear();
         counting = run;

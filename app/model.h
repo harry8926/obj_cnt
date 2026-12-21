@@ -8,6 +8,8 @@ struct Sample {
     enum { Grid = 6, Length = Grid * Grid * 3 };
     int w, h;
     unsigned char pixels[Length];
+    enum { Embedding = 5 * 64 };
+    std::vector<float> embedding;
     bool valid() const { return w >= 18 && h >= 18 && w <= Counter::W && h <= Counter::H; }
 };
 struct Category {
@@ -83,6 +85,7 @@ class Matcher {
         }
     }
     bool learn(int x, int y, int w, int h, Sample &s) {
+        s.embedding.clear();
         s.w = w;
         s.h = h;
         if (!s.valid() || x < 0 || y < 0 || x > Counter::W - w || y > Counter::H - h)

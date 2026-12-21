@@ -111,6 +111,9 @@ INT_PTR CALLBACK settings(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         for (int i = 0; i < (int)_countof(types); i++)
             add(w, TYPE, types[i]);
         selectItem(w, TYPE, type);
+        add(w, DETECTOR, L"YOLO11n  /  Learned object types");
+        add(w, DETECTOR, L"Template  /  Spatial color matching");
+        selectItem(w, DETECTOR, camera.useYolo ? 0 : 1);
         SetDlgItemInt(w, CONFIDENCE, camera.confidence, FALSE);
         cameras(w);
         inputs(w);
@@ -166,7 +169,15 @@ INT_PTR CALLBACK settings(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 return TRUE;
             }
         }
+        bool useYolo = sel(w, DETECTOR) == 0;
+        if (useYolo && !camera.loadYolo()) {
+            message(w, L"Cannot start YOLO11n. Check the ai folder and install the included VC++ x86 "
+                       L"runtime, or select Template.");
+            return TRUE;
+        }
         camera.close();
+        camera.useYolo = useYolo;
+        WritePrivateProfileString(L"Detector", L"YOLO", useYolo ? L"1" : L"0", preferences.c_str());
         camera.confidence = conf;
         camera.boxes.clear();
         preview = false;
@@ -175,7 +186,7 @@ INT_PTR CALLBACK settings(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         camera.session.reset(camera.types.size(), camera.counter);
         type = i;
         source = s;
-        label = std::wstring(types[i]) + L"  |  " + info;
+        label = std::wstring(useYolo ? L"YOLO11n  |  " : L"Template  |  ") + types[i] + L"  |  " + info;
         EndDialog(w, 1);
         return TRUE;
     }
@@ -368,6 +379,21 @@ void setupTable(HWND w) {
     }
 }
 std::vector<int> previousCounts;
+int activeExamples(const Category &type) {
+    int count = 0;
+    for (size_t i = 0; i < type.samples.size(); ++i)
+        if (!camera.useYolo || !type.samples[i].embedding.empty())
+            ++count;
+    return count;
+}
+void updateExamples(HWND w) {
+    for (int i = 0; i < (int)camera.types.size(); ++i) {
+        wchar_t n[32];
+        _itow(activeExamples(camera.types[i]), n, 10);
+        ListView_SetItemText(GetDlgItem(w, LIVE), i, 3, n);
+    }
+    SetWindowText(w, camera.useYolo ? L"ObjCnt  |  YOLO11n" : L"ObjCnt  |  Template");
+}
 bool reload(HWND w) {
     if (!history.load(camera.types)) {
         message(w, L"Could not load the saved models. Restart and check database access.");
@@ -397,6 +423,7 @@ bool reload(HWND w) {
     return true;
 }
 void controls(HWND w) {
+    updateExamples(w);
     enable(w, SETTINGS, !running);
     for (int i = 0; i < 4; i++)
         enable(w, UPBTN + i, !running);
@@ -455,11 +482,13 @@ void finish(HWND w, bool failed = false) {
     record.outgoing = camera.counter.out;
     totals(w);
     controls(w);
-    if (failed)
+    if (camera.inferenceError)
+        message(w, L"YOLO inference failed. The session stopped. Check the runtime and available memory.");
+    else if (failed)
         message(w, L"Stream interrupted or unavailable. Check the source, credentials and camera access.");
     if (save && camera.frames) {
         if (failed)
-            record.note = "Stream interrupted";
+            record.note = camera.inferenceError ? "YOLO inference failed" : "Stream interrupted";
         int result = (int)DialogBox(module, MAKEINTRESOURCE(EDITRUN), w, edit);
         set(w, STATUS, result == 1 ? L"Saved to log" : L"Count not saved");
     }
@@ -472,6 +501,14 @@ void begin(HWND w, bool count) {
             return;
         set(w, INFO, label);
     }
+    if (count)
+        for (size_t i = 0; i < camera.types.size(); ++i)
+            if (!activeExamples(camera.types[i])) {
+                message(w, (L"Teach a YOLO example for " + wide(camera.types[i].name) +
+                            L" in Objects, or select Template in Settings.")
+                               .c_str());
+                return;
+            }
     bool reuse = count && preview && !isVideoFile(type) && camera.status() == libvlc_Playing;
     lastSeen = 0;
     lastFrame = started = GetTickCount();
@@ -500,6 +537,7 @@ INT_PTR CALLBACK mainDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_INITDIALOG:
         preferences = folder + L"appearance.ini";
         ui::init(w, preferences);
+        camera.useYolo = GetPrivateProfileInt(L"Detector", L"YOLO", 1, preferences.c_str()) != 0;
         applyTheme(w);
         {
             HWND view = GetDlgItem(w, VIEW);
@@ -523,6 +561,7 @@ INT_PTR CALLBACK mainDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             int state = camera.status();
             camera.enter();
             unsigned frames = camera.frames;
+            bool inferenceError = camera.inferenceError;
 
             camera.leave();
             DWORD tick = GetTickCount();
@@ -530,8 +569,8 @@ INT_PTR CALLBACK mainDialog(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
                 lastFrame = tick;
                 lastSeen = frames;
             }
-            if (state >= libvlc_Stopped || tick - lastFrame > 20000) {
-                finish(w, state != libvlc_Ended || !frames);
+            if (inferenceError || state >= libvlc_Stopped || tick - lastFrame > 20000) {
+                finish(w, inferenceError || state != libvlc_Ended || !frames);
             } else {
                 InvalidateRect(GetDlgItem(w, VIEW), NULL, FALSE);
                 totals(w);

@@ -1,0 +1,9 @@
+* text=auto
+*.cmd text eol=crlf
+*.sln text eol=crlf
+*.vcxproj text eol=crlf
+*.y4m binary
+*.ico binary
+third_party/** -text
+*.nsi text eol=crlf
+*.bmp binary

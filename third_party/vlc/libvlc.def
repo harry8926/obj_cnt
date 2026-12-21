@@ -1,0 +1,15 @@
+LIBRARY libvlc.dll
+EXPORTS
+    libvlc_new
+    libvlc_release
+    libvlc_media_new_path
+    libvlc_media_new_location
+    libvlc_media_add_option
+    libvlc_media_release
+    libvlc_media_player_new_from_media
+    libvlc_media_player_release
+    libvlc_video_set_format
+    libvlc_video_set_callbacks
+    libvlc_media_player_play
+    libvlc_media_player_stop
+    libvlc_media_player_get_state

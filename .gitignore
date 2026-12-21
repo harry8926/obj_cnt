@@ -1,0 +1,17 @@
+/bin/
+/obj/
+/dist/
+*.sqlite3*
+*.suo
+*.sdf
+*.opensdf
+*.user
+ipch/
+
+/.vs/
+*.key
+*.pem
+*.pfx
+*.p12
+.env
+*.db

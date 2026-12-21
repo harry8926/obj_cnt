@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32"><Configuration>Debug</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32"><Configuration>Release</Configuration><Platform>Win32</Platform></ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <ProjectGuid>{1D83F992-827C-4C2B-9B9A-32F7D583FC05}</ProjectGuid>
+    <Keyword>Win32Proj</Keyword>
+    <RootNamespace>ObjCnt</RootNamespace>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <PlatformToolset>v100</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
+    <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <PropertyGroup>
+    <VlcDir>$(ProjectDir)third_party\vlc\</VlcDir>
+    <OutDir>$(ProjectDir)bin\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)obj\$(ProjectName)\$(Configuration)\</IntDir>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ResourceCompile>
+      <AdditionalIncludeDirectories>$(ProjectDir)app;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ResourceCompile>
+    <ClCompile>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(VlcDir)sdk\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <WarningLevel>Level3</WarningLevel>
+      <PreprocessorDefinitions>WIN32;_WIN32_WINNT=0x0601;_CRT_SECURE_NO_WARNINGS;UNICODE;_UNICODE;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
+      <Optimization Condition="'$(Configuration)'=='Debug'">Disabled</Optimization>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Debug'">MultiThreadedDebug</RuntimeLibrary>
+      <RuntimeLibrary Condition="'$(Configuration)'=='Release'">MultiThreaded</RuntimeLibrary>
+    </ClCompile>
+    <PreLinkEvent>
+      <Command>lib.exe /nologo /machine:x86 /def:"$(VlcDir)libvlc.def" /out:"$(IntDir)libvlc.lib"</Command>
+    </PreLinkEvent>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <AdditionalDependencies>$(IntDir)libvlc.lib;gdiplus.lib;comctl32.lib;comdlg32.lib;ole32.lib;oleaut32.lib;strmiids.lib;uuid.lib;shell32.lib;advapi32.lib;crypt32.lib;user32.lib;gdi32.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="app\main.cpp" />
+    <ClInclude Include="app\capture.h" />
+    <ClInclude Include="app\learn.h" />
+    <ClInclude Include="app\counter.h" />
+    <ClInclude Include="app\model.h" />
+    <ClInclude Include="app\log.h" />
+    <ClInclude Include="app\ui.h" />
+    <ClInclude Include="app\ids.h" />
+    <None Include="app\ObjCnt.ico" />
+    <None Include="app\ObjCnt.svg" />
+    <ResourceCompile Include="app\gui.rc" />
+    <ClCompile Include="third_party\sqlite\sqlite3.c" />
+    <ClInclude Include="third_party\sqlite\sqlite3.h" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ItemGroup>
+    <None Include="$(VlcDir)libvlc.def" />
+    <VlcRuntime Include="$(VlcDir)runtime\**\*" />
+    <VlcNotice Include="$(VlcDir)licenses\*" />
+  </ItemGroup>
+  <Target Name="StageVlc" AfterTargets="Build">
+    <Error Condition="!Exists('$(VlcDir)runtime\libvlc.dll') Or !Exists('$(VlcDir)runtime\libvlccore.dll') Or !Exists('$(VlcDir)runtime\plugins\video_output\libvmem_plugin.dll')" Text="VLC runtime missing. Restore third_party\vlc from the offline kit." />
+    <Copy SourceFiles="$(ProjectDir)tests\crossings.y4m;$(ProjectDir)tests\examples.bmp" DestinationFolder="$(OutDir)tests\" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(VlcRuntime)" DestinationFiles="@(VlcRuntime->'$(OutDir)%(RecursiveDir)%(Filename)%(Extension)')" SkipUnchangedFiles="true" />
+    <Copy SourceFiles="@(VlcNotice)" DestinationFolder="$(OutDir)licenses\vlc\" SkipUnchangedFiles="true" />
+  </Target>
+</Project>

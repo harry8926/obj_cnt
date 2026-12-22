@@ -2,6 +2,8 @@
 
 ObjCnt learns object types from rectangles and counts their crossings in a video or camera stream. It runs locally on Windows as a 32-bit desktop application. The app includes light and dark themes, labeled detections, seven-segment totals and a live table for individual types.
 
+[Find and track an object](#find-and-track-an-object) · [Architecture](#architecture) · [Tracking and crossing rules](#tracking-and-crossing-rules) · [Troubleshooting](#troubleshooting)
+
 ## YOLO11n quick start
 
 1. **YOLO11n** is the default on first launch. Check the title bar. To change it, select an input in **Settings**, choose **Detector → YOLO11n** and save with **OK**. The app remembers the detector.
@@ -39,6 +41,16 @@ The automated test uses rectangles with top-left coordinates (88, 80) and (288, 
 
 **Edit** — select an existing type in **Objects**. Saving with no rectangle changes its name and note. Drawing a rectangle adds another example to the selected type. Use **Clear rectangle** to discard a selection. **Delete type** removes the type and all its examples after confirmation. Earlier logs keep their original names.
 
+## Find and track an object
+
+1. **Check the examples.** Choose the input and detector in **Settings**. Confirm that the object type has at least one example for that detector in the main table. If it shows zero, [teach the type](#teach-your-own-objects) using a frame from the same camera.
+2. **Find it in Preview.** Watch one object approach the intended counting area. Look for a box around the whole object and a label that stays correct as it moves. Check a few frames without the object too. Preview shows detections only. Tracking and counting begin when you press **Start**.
+3. **Choose a clear crossing point.** Click the preview where objects are separated and visible on both sides of the line. Choose **Down** for objects entering from the top, **Up** for entry from the bottom, **Right** for entry from the left or **Left** for entry from the right.
+4. **Click Start.** Video files restart at the beginning. An active camera preview can continue from the live frame. ObjCnt follows every learned type automatically. The rectangle you drew during learning supplies an example, and the detector searches the full frame.
+5. **Verify one pass.** Watch the center of the object's box cross the line. Check that the correct type's IN or OUT total changes once. The large displays sum the counts across all types. Repeat with a second object and compare the totals with a manual count.
+
+The label identifies a type, such as **Parcel**. Two parcels can have the same label and separate tracks. The UI does not display persistent object IDs.
+
 ## Count and review
 
 Choose the IN direction before starting. Click the preview to position the line. Up and Down use a horizontal line. Left and Right use a vertical line. The opposite direction counts as OUT. A returning object can count in both directions. An object that stays on one side contributes zero.
@@ -47,7 +59,45 @@ Choose the IN direction before starting. Click the preview to position the line.
 
 Data is stored in `%LOCALAPPDATA%\ObjCnt\counts.sqlite3`. Tables are `classes`, `samples` and `runs`. The app stores learned feature vectors, color grids and sizes, type names, notes, UTC times, source label, direction and counts. The training images and video frames are not archived. For IP sources the label uses the host and optional port. Credentials entered in Settings are visible there. The database is local and unencrypted. Close the program before copying it for backup.
 
-## Model and limitations
+## Architecture
+
+```text
+LEARNING
+Image or frozen frame -> Rectangle + type name + note
+                      -> Extract example -> SQLite (classes, samples)
+                                                    |
+                                         Load examples into memory
+                                                    |
+VIDEO                                               v
+File / USB / IP -> libVLC -> 640 x 360 frame -> Selected detector
+                                                    |
+                                            Labeled boxes
+                                             /          \
+                                   Preview overlay     Start counting
+                                                            |
+                                                Group centers by type
+                                                            |
+                                                Match tracks over time
+                                                            |
+                                                Check line crossings
+                                                            |
+                                          Per-type counts + IN/OUT totals
+                                                            |
+                                              End -> Save -> SQLite (runs)
+```
+
+The Win32 dialog handles controls, drawing and saving. The libVLC callback processes each delivered frame and publishes its boxes with the same image. During counting it also updates the tracks. The UI reads the latest results on a timer, so repainting the same frame cannot add a crossing.
+
+| Follow the data | Source | Responsibility |
+| --- | --- | --- |
+| Teach | [learn.h](app/learn.h) | Read the selected rectangle and save an example with its type. |
+| Capture | [capture.h](app/capture.h) · `Capture::display` | Receive decoded pixels and invoke the selected detector. |
+| Detect | [yolo.h](app/yolo.h) · `Yolo::detect` or [model.h](app/model.h) · `Matcher::detect` | Find candidate boxes, assign types and remove overlapping duplicates. |
+| Group | [model.h](app/model.h) · `Session::count` | Convert boxes to center points and send each type to its own counter. |
+| Track | [counter.h](app/counter.h) · `Counter::track` | Associate centers with previous tracks and count changes of side. |
+| Review | [main.cpp](app/main.cpp) · `totals`, `finish` and [log.h](app/log.h) · `Log::saveSession` | Display totals and save one row per type when the operator confirms. |
+
+## How ObjCnt finds objects
 
 ### YOLO11n with custom examples
 
@@ -59,11 +109,46 @@ At runtime the custom classifier compares each eligible YOLO box against saved e
 
 Each rectangle teaches a 6 × 6 grid of mean colors with a reference width and height. ObjCnt compares every example at 80%, 100% and 120% scale using summed-area tables. Match is a similarity setting from 60 to 99. A setting of 82 allows a root-mean-square channel difference up to 36 on a 0–255 scale. Raise it for fewer false detections. Lower it for more tolerance.
 
-### Both modes
+### Removing duplicate detections
 
-Overlapping candidates compete across types. The strongest matches remain, up to 256 boxes per frame. Each type has its own velocity-based center tracker. A three-pixel band around the line reduces jitter. The detector runs on the CPU. More examples and smaller rectangles increase processing time.
+Both detectors rank candidate boxes by match quality. ObjCnt keeps the strongest box first and discards a weaker box if their intersection covers **more than half the smaller box**. This rule applies across types. Up to 256 boxes survive per processed frame. Two real objects that overlap heavily can therefore appear as one detection.
 
-Use this template model for visually distinct objects with consistent lighting, pose and scale. The smallest training rectangle is 18 × 18 processed pixels. Include some outline or texture. Uniform backgrounds, similar types, fast motion, rotation and overlapping objects can cause missed or duplicate counts. Additional examples can help. Validate with manually counted footage before relying on results.
+## Tracking and crossing rules
+
+ObjCnt uses a velocity-based center tracker. All distances below refer to the 640 × 360 processing frame, regardless of the window size.
+
+1. **Predict.** Each track stores the last center, velocity, last known side and number of missed frames. The predicted center is `last center + velocity × dt`, where `dt = missed frames + 1`.
+2. **Match.** For the same type, consider detections less than `32 × sqrt(dt)` pixels from the prediction. Process the nearest pairs first. Each track and detection can be used once per frame.
+3. **Update.** A match updates the center and velocity. An unmatched detection starts a new track. A track survives four consecutive missed frames and expires on the fifth. A new track starts without adding a count.
+4. **Count.** For Up or Down, compare the center's **y** coordinate with the horizontal line. For Left or Right, compare **x** with the vertical line. Within three pixels on either side, keep the previous side. Once the center reaches the opposite side beyond that band, increment IN for the selected direction or OUT for the reverse.
+
+### Example with Down selected
+
+With the line at `y = 180`, the neutral band covers `177–183` inclusive. Assume all detections belong to the same track.
+
+| Center y | Tracker decision | Running IN / OUT |
+| ---: | --- | --- |
+| 170 | First seen above the line | 0 / 0 |
+| 179 | Inside the band, remember above | 0 / 0 |
+| 182 | Still inside the band | 0 / 0 |
+| 186 | Now below the line, count IN | 1 / 0 |
+| 190 | Still below, no new crossing | 1 / 0 |
+| 175 | Back above the line, count OUT | 1 / 1 |
+
+The log records crossings. A single object can contribute several crossings if it turns around. Tracks exist only during the run, and the database does not store individual trajectories.
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| No box appears | Check the active detector and example count. Add a clear example at the size seen near the line. Lower **Match %** a few points if the label appears intermittently. |
+| Empty background gets a label | Raise **Match %** and teach a tighter rectangle with less background. |
+| A label changes near the line | Add examples of both types under the same lighting. Each type has its own tracker, so changing labels can break a track. |
+| A box appears but the count stays zero | Confirm **Start** is active and the center moves beyond the neutral band on both sides. A track first seen on the far side has no earlier crossing to count. |
+| Objects merge or counts are missed | Move the line away from overlaps. Check for skipped frames or gaps longer than four processed frames. Fast objects can move beyond the tracker's matching distance. |
+| IN and OUT appear reversed | Select the direction that objects travel when entering, then start a new run. |
+
+The smallest training rectangle is 18 × 18 processed pixels. Include some outline or texture. Template mode works best with visually distinct objects under consistent lighting, pose and scale. Both detectors run on the CPU. More examples increase processing time. Validate with manually counted footage before relying on results.
 
 ## Offline development
 
